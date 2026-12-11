@@ -1,0 +1,301 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Original CS 350 Artifact | Michael Conrad</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><p class="eyebrow">SNHU · CS 499 COMPUTER SCIENCE CAPSTONE</p><div class="brand">Michael Conrad</div><p class="subtitle">Raspberry Pi Smart Thermostat · Professional ePortfolio</p><nav aria-label="Portfolio navigation"><a href="index.html">Self-assessment</a><a href="review.html">Code review</a><a href="original.html">Original artifact</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a></nav></div></header><main id="main" class="wrap"><h1>Original CS 350 Artifact</h1><p>The original Raspberry Pi smart thermostat source code, developed for CS 350: Emerging Systems Architectures and Technologies.</p><p><a href="files/Thermostat.py" download>Download original Python source</a></p><h2>Source code</h2><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint += 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint -= 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        temp = int(current_temp // 1)
+
+        red_led.off()
+        blue_led.off()
+
+        state = self.current_state.id
+
+        if state == &#x27;heat&#x27;:
+            if temp &lt; self.setPoint:
+                red_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                red_led.on()
+
+        elif state == &#x27;cool&#x27;:
+            if temp &gt; self.setPoint:
+                blue_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                blue_led.on()
+
+        if DEBUG:
+            print(
+                f&#x27;State: {state}, &#x27;
+                f&#x27;Temp: {temp} F, &#x27;
+                f&#x27;Set point: {self.setPoint} F&#x27;
+            )
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></main><footer class="wrap">Michael Conrad · Southern New Hampshire University · CS 499</footer></body></html>

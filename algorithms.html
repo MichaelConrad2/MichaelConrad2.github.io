@@ -1,0 +1,741 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enhancement Two: Algorithms and Data Structures | Michael Conrad</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><p class="eyebrow">SNHU · CS 499 COMPUTER SCIENCE CAPSTONE</p><div class="brand">Michael Conrad</div><p class="subtitle">Raspberry Pi Smart Thermostat · Professional ePortfolio</p><nav aria-label="Portfolio navigation"><a href="index.html">Self-assessment</a><a href="review.html">Code review</a><a href="original.html">Original artifact</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a></nav></div></header><main id="main" class="wrap"><h1>Enhancement Two: Algorithms and Data Structures</h1><p class="download"><a href="files/algorithms-narrative.docx" download>Download Word document (.docx)</a></p><h2>Artifact Description and Selection</h2><p>For this milestone, I selected the Python-based Raspberry Pi smart thermostat that I developed for CS 350. The original project was created during that course and uses an AHTx0 temperature sensor, a three-state off/heat/cool state machine, physical buttons, LED indicators, an LCD, and UART communication. I selected it for my ePortfolio because it demonstrates how algorithmic decisions affect a real system rather than a standalone exercise. In the original implementation, control behavior was based on a single temperature reading and a direct comparison with the selected set point. This offered an opportunity to improve the decision-making logic while preserving the project’s purpose.</p><h2>Enhancements and Demonstrated Skills</h2><p>I added a hardware-independent TemperatureController class in temperature_control.py and integrated it into the enhanced thermostat script. A bounded deque stores the five most recent temperature readings, and the median provides a smoothed control input that is less sensitive to a single unusual reading. I also implemented hysteresis: heating activates when the filtered temperature is at least 1°F below the set point and remains active until the set point is reached; cooling follows the corresponding upper threshold. This avoids repeated changes in demand near a single threshold. Set-point values are constrained to 50–90°F, and invalid or nonfinite temperature readings raise an error instead of silently affecting decisions. These choices demonstrate selection of a data structure, boundary-condition reasoning, input validation, and trade-off evaluation. A short bounded window limits memory use, although smoothing can delay response to a real temperature change.</p><h2>Course Outcomes and Evidence</h2><p>This enhancement advances my planned outcome of designing and evaluating computing solutions using algorithmic principles and appropriate data structures. It also demonstrates use of software engineering tools through separation of the algorithm from Raspberry Pi dependencies and automated unit tests. The tests cover rolling-window behavior, median filtering, heat/cool hysteresis, off-state reset, set-point limits, invalid inputs, and configuration errors. The pure-Python test suite passed in the development environment. I have not yet verified the enhanced integration on physical Raspberry Pi hardware, so hardware validation and any instructor-requested revisions remain part of my final ePortfolio plan. I also made progress toward a security-minded approach by rejecting invalid readings and limiting set-point values, although these checks do not constitute a complete security assessment.</p><h2>Reflection and Challenges</h2><p>The most important lesson was that a small change in control logic can improve predictable behavior without requiring a more complicated overall application. Initially, I considered a simple threshold comparison sufficient, but the review showed that measurements close to the set point can cause frequent toggling. Hysteresis requires tracking whether the controller is already active, so the result depends on both current input and previous state. Another challenge was making the algorithm testable without specialized hardware. Separating the controller into its own module let me test normal and edge cases on a standard Python installation. The remaining challenge is checking timing, sensor behavior, and LED output on the Raspberry Pi to ensure the enhanced algorithm interacts correctly with the physical components. For the final portfolio, I plan to incorporate instructor feedback, complete hardware verification, and document the results clearly.</p><h2>Artifact and verification files</h2><p><a href="files/algorithms.zip" download>Download complete milestone ZIP</a></p><ul class="filelist"><li><a href="files/algorithms/test_temperature_control.py" download>test_temperature_control.py</a></li><li><a href="files/algorithms/temperature_control.py" download>temperature_control.py</a></li><li><a href="files/algorithms/test_results.txt" download>test_results.txt</a></li><li><a href="files/algorithms/thermostat_enhanced.py" download>thermostat_enhanced.py</a></li><li><a href="files/algorithms/README.md" download>README.md</a></li><li><a href="files/algorithms/thermostat_original.py" download>thermostat_original.py</a></li></ul><h2>Read source code and test evidence</h2><details><summary>test_temperature_control.py</summary><pre><code>import unittest
+from temperature_control import TemperatureController
+
+class ControllerTests(unittest.TestCase):
+    def test_median_filters_outlier(self):
+        c = TemperatureController(window=3)
+        for t in (70, 71, 110):
+            result = c.add_reading(t)
+        self.assertEqual(result, 71)
+        self.assertEqual(len(c.samples), 3)
+
+    def test_rolling_window_bounded(self):
+        c = TemperatureController(window=3)
+        for t in (60, 61, 62, 63):
+            c.add_reading(t)
+        self.assertEqual(list(c.samples), [61, 62, 63])
+
+    def test_heat_hysteresis(self):
+        c = TemperatureController(hysteresis=1)
+        self.assertFalse(c.demand(&#x27;heat&#x27;, 71.5, 72))
+        self.assertTrue(c.demand(&#x27;heat&#x27;, 71, 72))
+        self.assertTrue(c.demand(&#x27;heat&#x27;, 71.8, 72))
+        self.assertFalse(c.demand(&#x27;heat&#x27;, 72, 72))
+
+    def test_cool_hysteresis(self):
+        c = TemperatureController(hysteresis=1)
+        self.assertFalse(c.demand(&#x27;cool&#x27;, 72.5, 72))
+        self.assertTrue(c.demand(&#x27;cool&#x27;, 73, 72))
+        self.assertTrue(c.demand(&#x27;cool&#x27;, 72.2, 72))
+        self.assertFalse(c.demand(&#x27;cool&#x27;, 72, 72))
+
+    def test_off_clears_demand(self):
+        c = TemperatureController()
+        c.demand(&#x27;heat&#x27;, 60, 72)
+        self.assertFalse(c.demand(&#x27;off&#x27;, 60, 72))
+
+    def test_clamped_setpoint(self):
+        c = TemperatureController()
+        self.assertEqual(c.validate_setpoint(200), 90)
+        self.assertEqual(c.validate_setpoint(-5), 50)
+
+    def test_bad_readings(self):
+        c = TemperatureController()
+        for x in (float(&#x27;nan&#x27;), float(&#x27;inf&#x27;), &#x27;72&#x27;, True):
+            with self.subTest(x=x), self.assertRaises(ValueError):
+                c.add_reading(x)
+
+    def test_invalid_mode(self):
+        with self.assertRaises(ValueError):
+            TemperatureController().demand(&#x27;fan&#x27;, 72, 72)
+
+    def test_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            TemperatureController(window=0)
+        with self.assertRaises(ValueError):
+            TemperatureController(hysteresis=0)
+
+if __name__ == &#x27;__main__&#x27;:
+    unittest.main()
+</code></pre></details><details><summary>temperature_control.py</summary><pre><code>&quot;&quot;&quot;Pure-Python thermostat algorithms; independent of Raspberry Pi hardware.&quot;&quot;&quot;
+from collections import deque
+from math import isfinite
+from statistics import median
+
+class TemperatureController:
+    &quot;&quot;&quot;Bounded rolling-median filter and hysteresis-based demand controller.&quot;&quot;&quot;
+    def __init__(self, window=5, hysteresis=1.0, minimum=50, maximum=90):
+        if not isinstance(window, int) or isinstance(window, bool) or window &lt; 1:
+            raise ValueError(&quot;window must be a positive integer&quot;)
+        if not isfinite(hysteresis) or hysteresis &lt;= 0:
+            raise ValueError(&quot;hysteresis must be positive and finite&quot;)
+        if minimum &gt;= maximum:
+            raise ValueError(&quot;invalid set-point range&quot;)
+        self.samples = deque(maxlen=window)
+        self.hysteresis = float(hysteresis)
+        self.minimum, self.maximum = minimum, maximum
+        self.active = False
+
+    def add_reading(self, temperature):
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature):
+            raise ValueError(&quot;temperature must be finite numeric data&quot;)
+        self.samples.append(float(temperature))
+        return median(self.samples)
+
+    def validate_setpoint(self, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+            raise ValueError(&quot;set point must be finite numeric data&quot;)
+        return max(self.minimum, min(self.maximum, value))
+
+    def demand(self, mode, temperature, setpoint):
+        &quot;&quot;&quot;Heat engages below setpoint-band, disengages at setpoint;
+        cool engages above setpoint+band, disengages at setpoint.
+        Between thresholds, preserve previous demand to avoid rapid toggling.
+        &quot;&quot;&quot;
+        setpoint = self.validate_setpoint(setpoint)
+        if mode not in (&#x27;off&#x27;, &#x27;heat&#x27;, &#x27;cool&#x27;):
+            raise ValueError(&quot;unsupported mode&quot;)
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature):
+            raise ValueError(&quot;temperature must be finite numeric data&quot;)
+        if mode == &#x27;off&#x27;:
+            self.active = False
+        elif mode == &#x27;heat&#x27;:
+            if temperature &lt;= setpoint - self.hysteresis:
+                self.active = True
+            elif temperature &gt;= setpoint:
+                self.active = False
+        else:
+            if temperature &gt;= setpoint + self.hysteresis:
+                self.active = True
+            elif temperature &lt;= setpoint:
+                self.active = False
+        return self.active
+
+    def reset(self):
+        self.active = False
+</code></pre></details><details><summary>test_results.txt</summary><pre><code>test_bad_readings (test_temperature_control.ControllerTests.test_bad_readings) ... ok
+test_clamped_setpoint (test_temperature_control.ControllerTests.test_clamped_setpoint) ... ok
+test_cool_hysteresis (test_temperature_control.ControllerTests.test_cool_hysteresis) ... ok
+test_heat_hysteresis (test_temperature_control.ControllerTests.test_heat_hysteresis) ... ok
+test_invalid_configuration (test_temperature_control.ControllerTests.test_invalid_configuration) ... ok
+test_invalid_mode (test_temperature_control.ControllerTests.test_invalid_mode) ... ok
+test_median_filters_outlier (test_temperature_control.ControllerTests.test_median_filters_outlier) ... ok
+test_off_clears_demand (test_temperature_control.ControllerTests.test_off_clears_demand) ... ok
+test_rolling_window_bounded (test_temperature_control.ControllerTests.test_rolling_window_bounded) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.000s
+
+OK
+</code></pre></details><details><summary>thermostat_enhanced.py</summary><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+from temperature_control import TemperatureController
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.controller = TemperatureController(window=5, hysteresis=1.0)
+        self.last_filtered = None
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+        self.controller.reset()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+        self.controller.reset()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        self.controller.reset()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint = self.controller.validate_setpoint(self.setPoint + 1)
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint = self.controller.validate_setpoint(self.setPoint - 1)
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+        # Filtering occurs once per new sensor sample in the display loop.
+        # For button/state callbacks, reuse the latest filtered reading.
+        filtered = self.last_filtered if self.last_filtered is not None else current_temp
+        state = self.current_state.id
+        active = self.controller.demand(state, filtered, self.setPoint)
+        red_led.off()
+        blue_led.off()
+        if state == &#x27;heat&#x27;:
+            if active:
+                red_led.pulse(fade_in_time=1, fade_out_time=1, background=True)
+            else:
+                red_led.on()
+        elif state == &#x27;cool&#x27;:
+            if active:
+                blue_led.pulse(fade_in_time=1, fade_out_time=1, background=True)
+            else:
+                blue_led.on()
+        if DEBUG:
+            print(f&#x27;State: {state}, filtered: {filtered:.1f} F, &#x27;
+                  f&#x27;set point: {self.setPoint} F, demand: {active}&#x27;)
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    self.last_filtered = self.controller.add_reading(temperature)
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>README.md</summary><pre><code># CS 499 Milestone Three — Algorithms and Data Structures
+
+Original artifact: CS 350 Raspberry Pi thermostat. `thermostat_original.py` is the provided baseline; `thermostat_enhanced.py` integrates `temperature_control.py`.
+
+## Changes
+- `deque(maxlen=5)` stores a bounded recent-temperature window; median filters isolated spikes.
+- Hysteresis-based heat/cool demand reduces threshold oscillation.
+- Set points are clamped to 50–90°F; nonfinite sensor data is rejected.
+- Mode changes reset demand. Existing GPIO, LCD, and UART behavior remains in the enhanced integration.
+
+## Tests
+Run `python -m unittest -v test_temperature_control.py` from this folder. These tests require no Raspberry Pi hardware. The hardware integration has NOT been verified on a physical Pi; test there before claiming deployed functionality.
+
+## Runtime
+On Raspberry Pi, install the same hardware dependencies used by the original CS 350 project plus the local `temperature_control.py` module, then run `python thermostat_enhanced.py`. Do not run the hardware script on an ordinary desktop without GPIO and sensor hardware.
+
+## Design notes
+Filtering uses median over at most five samples (O(k log k) for the small window in the standard library implementation; O(k) memory). Set-point validation and hysteresis comparisons use O(1) time and space. The LCD and UART continue to report raw readings; control decisions use filtered readings. Hardware behavior remains to be tested.
+</code></pre></details><details><summary>thermostat_original.py</summary><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint += 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint -= 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        temp = int(current_temp // 1)
+
+        red_led.off()
+        blue_led.off()
+
+        state = self.current_state.id
+
+        if state == &#x27;heat&#x27;:
+            if temp &lt; self.setPoint:
+                red_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                red_led.on()
+
+        elif state == &#x27;cool&#x27;:
+            if temp &gt; self.setPoint:
+                blue_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                blue_led.on()
+
+        if DEBUG:
+            print(
+                f&#x27;State: {state}, &#x27;
+                f&#x27;Temp: {temp} F, &#x27;
+                f&#x27;Set point: {self.setPoint} F&#x27;
+            )
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details></main><footer class="wrap">Michael Conrad · Southern New Hampshire University · CS 499</footer></body></html>

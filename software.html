@@ -1,0 +1,521 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enhancement One: Software Design and Engineering | Michael Conrad</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><p class="eyebrow">SNHU · CS 499 COMPUTER SCIENCE CAPSTONE</p><div class="brand">Michael Conrad</div><p class="subtitle">Raspberry Pi Smart Thermostat · Professional ePortfolio</p><nav aria-label="Portfolio navigation"><a href="index.html">Self-assessment</a><a href="review.html">Code review</a><a href="original.html">Original artifact</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a></nav></div></header><main id="main" class="wrap"><h1>Enhancement One: Software Design and Engineering</h1><p class="download"><a href="files/software-narrative.docx" download>Download Word document (.docx)</a></p><h2>Artifact Description</h2><p>I selected my CS 350 Emerging Systems Architectures and Technologies smart thermostat project, created during my earlier computer science coursework. The original Python program was designed for a Raspberry Pi 4B and used an AHTx0 temperature sensor over I2C, three GPIO buttons, red and blue PWM LEDs, a 16-by-2 LCD, and UART communication. Its TemperatureMachine class managed off, heat, and cool modes, while a background loop refreshed the display and periodically sent temperature and set-point information.</p><h2>Why I Selected This Artifact and How I Improved It</h2><p>I chose this artifact because it connects software design to real-world device behavior. The original program worked as an architectural starting point, but its temperature decisions, state management, and direct hardware calls were closely coupled. For Milestone Two, I separated the control logic into a hardware-independent thermostat module and added a Raspberry Pi adapter that retains the original device interfaces. The enhanced core validates sensor values, enforces configurable set-point bounds, and exposes predictable mode and LED decisions. The adapter turns off the simulated HVAC indicator LEDs when sensor data is invalid or an expected device error occurs. This demonstrates modular design, interface separation, defensive programming, and testability rather than merely reorganizing comments or variable names.</p><h2>Course Outcomes and Coverage</h2><p>This enhancement makes substantial progress toward Outcome 4 by applying software engineering techniques to a maintainable embedded application. It also supports Outcome 3 through explicit state-transition and control-decision rules, and Outcome 5 by rejecting invalid readings and selecting safe output behavior on faults. Documented modules and this narrative support Outcome 2. My Module One plan also included clear interfaces and instructor feedback to support Outcome 1, which I will continue to address through repository documentation and revision. I have kept the planned circular buffer and hysteresis for the algorithms milestone and SQLite persistence for the databases milestone, rather than claiming those later enhancements are already complete.</p><h2>Reflection, Learning, and Challenges</h2><p>The main lesson from this enhancement was that separating device-independent decisions from hardware access makes embedded code easier to reason about and test. The original source initialized Raspberry Pi components directly, making it difficult to execute tests on a normal computer. I moved mode cycling, set-point adjustment, temperature conversion, and LED decisions into a small module that can be tested without GPIO libraries. Seven automated unit tests passed, covering mode transitions, heating and cooling indicators, off behavior, set-point limits, invalid readings, and conversion. I also preserved the original hardware pin mapping and UART record format in a dedicated adapter. One challenge was improving fault handling without changing the intended thermostat behavior. The adapter is written for the original Raspberry Pi configuration, but I have not physically verified the updated hardware integration. My next step is to test sensor failures, buttons, LEDs, display output, and serial telemetry on the device, incorporate instructor feedback, and then publish the polished enhancement to my ePortfolio.</p><h2>Artifact Files and Verification</h2><p>The accompanying ZIP contains the unmodified original Thermostat.py, enhanced thermostat.py and pi_adapter.py, automated tests, and a README with execution instructions. Software tests passed (7 of 7); physical Raspberry Pi integration remains unverified. Repository: https://github.com/MichaelConrad2/CS-350-11806-M01-Emerging-Sys-Arch-Tech</p><h2>Artifact and verification files</h2><p><a href="files/software.zip" download>Download complete milestone ZIP</a></p><ul class="filelist"><li><a href="files/software/CS499_Milestone_Two_Final/TEST_RESULTS.txt" download>CS499_Milestone_Two_Final/TEST_RESULTS.txt</a></li><li><a href="files/software/CS499_Milestone_Two_Final/README.md" download>CS499_Milestone_Two_Final/README.md</a></li><li><a href="files/software/CS499_Milestone_Two_Final/original/Thermostat.py" download>CS499_Milestone_Two_Final/original/Thermostat.py</a></li><li><a href="files/software/CS499_Milestone_Two_Final/enhanced/pi_adapter.py" download>CS499_Milestone_Two_Final/enhanced/pi_adapter.py</a></li><li><a href="files/software/CS499_Milestone_Two_Final/enhanced/thermostat.py" download>CS499_Milestone_Two_Final/enhanced/thermostat.py</a></li><li><a href="files/software/CS499_Milestone_Two_Final/enhanced/test_thermostat.py" download>CS499_Milestone_Two_Final/enhanced/test_thermostat.py</a></li></ul><h2>Read source code and test evidence</h2><details><summary>CS499_Milestone_Two_Final/TEST_RESULTS.txt</summary><pre><code>Python unittest: 7 tests passed. Python syntax compilation: passed. Raspberry Pi physical hardware test: not performed.
+</code></pre></details><details><summary>CS499_Milestone_Two_Final/README.md</summary><pre><code># CS 499 Milestone Two — Software Design and Engineering
+
+## Contents
+- `original/Thermostat.py`: unmodified CS 350 source provided by the student.
+- `enhanced/thermostat.py`: hardware-independent control logic and validation.
+- `enhanced/pi_adapter.py`: Raspberry Pi wiring adapter preserving original pins, UART, and LCD.
+- `enhanced/test_thermostat.py`: automated unit tests.
+
+## Run tests (no Raspberry Pi needed)
+```sh
+cd enhanced
+python -m unittest -v
+```
+
+## Run on Raspberry Pi (hardware verification required)
+Install the hardware libraries used in the original CS 350 project (`adafruit_ahtx0`, `adafruit_character_lcd`, `gpiozero`, `pyserial`, and dependencies); enable I2C and UART, check wiring, then run `python pi_adapter.py` in `enhanced`. This integration has not been tested on physical hardware.
+
+## Architectural changes
+The original program initialized hardware at import time and combined state, sensor access, outputs, and display in one class. The enhancement separates a pure thermostat domain model from Raspberry Pi I/O, validates setpoints and sensor readings, clamps button changes to 50–90°F, and turns off outputs on a sensor or output error. It retains the off/heat/cool mode cycle, 72°F default, LED indications, 16x2 display and 30-second UART telemetry.
+
+## Scope
+This is Milestone Two (software design/engineering), not the later circular-buffer/hysteresis or SQLite enhancements. Tests validate the pure core, not GPIO hardware. The safe-output behavior applies to LEDs, which simulate HVAC control; this is not a production safety certification.
+</code></pre></details><details><summary>CS499_Milestone_Two_Final/original/Thermostat.py</summary><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint += 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint -= 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        temp = int(current_temp // 1)
+
+        red_led.off()
+        blue_led.off()
+
+        state = self.current_state.id
+
+        if state == &#x27;heat&#x27;:
+            if temp &lt; self.setPoint:
+                red_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                red_led.on()
+
+        elif state == &#x27;cool&#x27;:
+            if temp &gt; self.setPoint:
+                blue_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                blue_led.on()
+
+        if DEBUG:
+            print(
+                f&#x27;State: {state}, &#x27;
+                f&#x27;Temp: {temp} F, &#x27;
+                f&#x27;Set point: {self.setPoint} F&#x27;
+            )
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>CS499_Milestone_Two_Final/enhanced/pi_adapter.py</summary><pre><code>&quot;&quot;&quot;Raspberry Pi integration for the independently testable thermostat core.
+
+Requires the original CS 350 hardware wiring and Python libraries. Not hardware verified.
+&quot;&quot;&quot;
+from datetime import datetime
+from threading import Event, Lock
+import logging
+
+from thermostat import Thermostat, celsius_to_fahrenheit
+
+LOG = logging.getLogger(__name__)
+
+class PiThermostatApp:
+    def __init__(self):
+        # Defer Pi-only imports and hardware initialization until app startup.
+        import board
+        import digitalio
+        import adafruit_ahtx0
+        import adafruit_character_lcd.character_lcd as characterlcd
+        import serial
+        from gpiozero import Button, PWMLED
+
+        self.stop = Event()
+        self.lock = Lock()
+        self.core = Thermostat()
+        self.i2c = board.I2C()
+        self.sensor = adafruit_ahtx0.AHTx0(self.i2c)
+        self.red = PWMLED(18)
+        self.blue = PWMLED(23)
+        self.serial = serial.Serial(&#x27;/dev/ttyS0&#x27;, baudrate=115200, timeout=1)
+        self.pins = [digitalio.DigitalInOut(pin) for pin in
+                     (board.D17, board.D27, board.D5, board.D6, board.D13, board.D26)]
+        self.lcd = characterlcd.Character_LCD_Mono(*self.pins, 16, 2)
+        self.buttons = [Button(pin, pull_up=True, bounce_time=0.1) for pin in (24, 25, 12)]
+        self.buttons[0].when_pressed = self.cycle_mode
+        self.buttons[1].when_pressed = lambda: self.adjust(1)
+        self.buttons[2].when_pressed = lambda: self.adjust(-1)
+
+    def cycle_mode(self):
+        with self.lock:
+            self.core.cycle_mode()
+
+    def adjust(self, delta):
+        with self.lock:
+            self.core.adjust_setpoint(delta)
+
+    @staticmethod
+    def set_led(led, action):
+        led.off()
+        if action == &#x27;pulse&#x27;:
+            led.pulse(fade_in_time=1, fade_out_time=1, background=True)
+        elif action == &#x27;solid&#x27;:
+            led.on()
+
+    def safe_outputs(self):
+        self.red.off()
+        self.blue.off()
+
+    def run(self):
+        ticks = 0
+        while not self.stop.is_set():
+            try:
+                with self.lock:
+                    temp = celsius_to_fahrenheit(self.sensor.temperature)
+                    # Explicitly reject implausible readings; no output is energized on faults.
+                    if not -40 &lt;= temp &lt;= 185:
+                        raise ValueError(&#x27;Temperature outside configured sensor range&#x27;)
+                    snapshot = self.core.evaluate(temp)
+                    self.set_led(self.red, snapshot.led_red)
+                    self.set_led(self.blue, snapshot.led_blue)
+                line1 = datetime.now().strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+                line2 = (f&#x27;Temp: {temp:.1f} F&#x27; if ticks % 10 &lt; 5
+                         else f&#x27;{snapshot.mode.value} Set: {snapshot.setpoint_f:.0f} F&#x27;)
+                self.lcd.message = line1[:16].ljust(16) + &#x27;\n&#x27; + line2[:16].ljust(16)
+                if ticks &gt; 0 and ticks % 30 == 0:
+                    message = f&#x27;{snapshot.mode.value.lower()},{temp:.1f},{snapshot.setpoint_f:.0f}\n&#x27;
+                    self.serial.write(message.encode(&#x27;utf-8&#x27;))
+            except (ValueError, OSError, RuntimeError) as exc:
+                LOG.error(&#x27;Sensor/output fault; LEDs off: %s&#x27;, exc)
+                self.safe_outputs()
+                try:
+                    self.lcd.message = &#x27;SENSOR FAULT    \nOUTPUTS OFF     &#x27;
+                except (OSError, RuntimeError):
+                    LOG.exception(&#x27;Unable to display fault&#x27;)
+            ticks += 1
+            self.stop.wait(1)
+
+    def close(self):
+        self.stop.set()
+        self.safe_outputs()
+        for button in self.buttons:
+            button.close()
+        self.red.close()
+        self.blue.close()
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+        self.serial.close()
+        self.i2c.deinit()
+
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+    app = PiThermostatApp()
+    try:
+        app.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.close()
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>CS499_Milestone_Two_Final/enhanced/thermostat.py</summary><pre><code>&quot;&quot;&quot;Hardware-independent thermostat domain logic for CS 499 enhancement one.&quot;&quot;&quot;
+from dataclasses import dataclass
+from enum import Enum
+from math import isfinite
+
+class Mode(str, Enum):
+    OFF = &quot;OFF&quot;
+    HEAT = &quot;HEAT&quot;
+    COOL = &quot;COOL&quot;
+
+@dataclass(frozen=True)
+class Snapshot:
+    mode: Mode
+    temperature_f: float
+    setpoint_f: float
+    led_red: str
+    led_blue: str
+
+class Thermostat:
+    &quot;&quot;&quot;Pure application logic; a GPIO adapter can call these methods.&quot;&quot;&quot;
+    def __init__(self, setpoint_f: float = 72.0, min_f: float = 50.0, max_f: float = 90.0):
+        if not all(isfinite(x) for x in (setpoint_f, min_f, max_f)):
+            raise ValueError(&quot;Setpoint and bounds must be finite&quot;)
+        if min_f &gt;= max_f or not min_f &lt;= setpoint_f &lt;= max_f:
+            raise ValueError(&quot;Invalid setpoint bounds&quot;)
+        self.min_f, self.max_f = min_f, max_f
+        self.setpoint_f = float(setpoint_f)
+        self.mode = Mode.OFF
+
+    def cycle_mode(self) -&gt; Mode:
+        self.mode = {Mode.OFF: Mode.HEAT, Mode.HEAT: Mode.COOL, Mode.COOL: Mode.OFF}[self.mode]
+        return self.mode
+
+    def adjust_setpoint(self, delta: int) -&gt; float:
+        if delta not in (-1, 1):
+            raise ValueError(&quot;Button adjustment must be +1 or -1 degree&quot;)
+        self.setpoint_f = min(self.max_f, max(self.min_f, self.setpoint_f + delta))
+        return self.setpoint_f
+
+    def evaluate(self, temperature_f: float) -&gt; Snapshot:
+        if not isinstance(temperature_f, (int, float)) or not isfinite(temperature_f):
+            raise ValueError(&quot;Temperature must be a finite number&quot;)
+        red, blue = &quot;off&quot;, &quot;off&quot;
+        if self.mode == Mode.HEAT:
+            red = &quot;pulse&quot; if temperature_f &lt; self.setpoint_f else &quot;solid&quot;
+        elif self.mode == Mode.COOL:
+            blue = &quot;pulse&quot; if temperature_f &gt; self.setpoint_f else &quot;solid&quot;
+        return Snapshot(self.mode, float(temperature_f), self.setpoint_f, red, blue)
+
+def celsius_to_fahrenheit(celsius: float) -&gt; float:
+    if not isinstance(celsius, (int, float)) or not isfinite(celsius):
+        raise ValueError(&quot;Invalid Celsius reading&quot;)
+    return celsius * 9 / 5 + 32
+</code></pre></details><details><summary>CS499_Milestone_Two_Final/enhanced/test_thermostat.py</summary><pre><code>&quot;&quot;&quot;Automated tests: python -m unittest -v&quot;&quot;&quot;
+import unittest
+from thermostat import Thermostat, Mode, celsius_to_fahrenheit
+
+class ThermostatTests(unittest.TestCase):
+    def test_mode_cycle(self):
+        t = Thermostat()
+        self.assertEqual([t.cycle_mode() for _ in range(3)], [Mode.HEAT, Mode.COOL, Mode.OFF])
+    def test_heat(self):
+        t = Thermostat(); t.cycle_mode()
+        self.assertEqual(t.evaluate(70).led_red, &quot;pulse&quot;)
+        self.assertEqual(t.evaluate(73).led_red, &quot;solid&quot;)
+        self.assertEqual(t.evaluate(70).led_blue, &quot;off&quot;)
+    def test_cool(self):
+        t = Thermostat(); t.cycle_mode(); t.cycle_mode()
+        self.assertEqual(t.evaluate(75).led_blue, &quot;pulse&quot;)
+        self.assertEqual(t.evaluate(71).led_blue, &quot;solid&quot;)
+    def test_off(self):
+        t = Thermostat()
+        self.assertEqual((t.evaluate(70).led_red, t.evaluate(70).led_blue), (&quot;off&quot;, &quot;off&quot;))
+    def test_setpoint_limits(self):
+        t = Thermostat(setpoint_f=90)
+        self.assertEqual(t.adjust_setpoint(1), 90)
+        self.assertEqual(t.adjust_setpoint(-1), 89)
+    def test_invalid_sensor(self):
+        with self.assertRaises(ValueError): Thermostat().evaluate(float(&quot;nan&quot;))
+    def test_conversion(self):
+        self.assertAlmostEqual(celsius_to_fahrenheit(0), 32)
+        self.assertAlmostEqual(celsius_to_fahrenheit(20), 68)
+
+if __name__ == &quot;__main__&quot;: unittest.main()
+</code></pre></details></main><footer class="wrap">Michael Conrad · Southern New Hampshire University · CS 499</footer></body></html>

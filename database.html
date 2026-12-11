@@ -1,0 +1,1077 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enhancement Three: Databases | Michael Conrad</title><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap"><p class="eyebrow">SNHU · CS 499 COMPUTER SCIENCE CAPSTONE</p><div class="brand">Michael Conrad</div><p class="subtitle">Raspberry Pi Smart Thermostat · Professional ePortfolio</p><nav aria-label="Portfolio navigation"><a href="index.html">Self-assessment</a><a href="review.html">Code review</a><a href="original.html">Original artifact</a><a href="software.html">Software design</a><a href="algorithms.html">Algorithms</a><a href="database.html">Databases</a></nav></div></header><main id="main" class="wrap"><h1>Enhancement Three: Databases</h1><p class="download"><a href="files/database-narrative.docx" download>Download Word document (.docx)</a></p><h2>Artifact Description and Selection</h2><p>I selected the Python-based Raspberry Pi smart thermostat that I originally developed in CS 350: Emerging Systems Architectures and Technologies. The original project uses an AHTx0 temperature sensor, GPIO buttons, LEDs, an LCD, and UART communication to support off, heat, and cool modes. Although the original program transmitted temperature, set-point, and mode information, it did not retain a historical record. I selected this artifact because adding a database connects embedded software with persistent data management and supports my interest in embedded and IoT software engineering.</p><h2>Enhancement and Demonstrated Skills</h2><p>For this milestone, the thermostat was extended with a host-side SQLite telemetry collector. The collector accepts the existing comma-separated UART format, assigns a device identifier and UTC receipt timestamp, and validates each message before storing it. The relational schema contains Devices, Readings, and Events tables. Primary and foreign keys establish relationships between devices and their historical records, while constraints restrict operating modes and numeric ranges. Composite indexes on device identifier and timestamp support time-range queries. The reporting interface returns recent readings, minimum, maximum, and average temperatures, and event history.</p><p>Parameterized SQL statements separate data from query instructions, and transactions keep a reading and its associated mode-change event consistent. Invalid messages are recorded as rejection events rather than accepted as measurements. The optional fault-message format is supported by the collector and demonstrated through simulation; the existing thermostat does not yet transmit fault messages. Keeping persistence on the host avoids adding database operations to the embedded control loop.</p><h2>Course Outcomes and Coverage</h2><p>This enhancement makes substantial progress toward Outcomes 4 and 5, the primary outcomes identified in my Module One plan. Outcome 4 is supported by implementing a data-backed monitoring system using relational design, SQL, and repeatable testing. Outcome 5 is supported by parameter binding, input validation, foreign-key enforcement, and transactional integrity. These measures improve data integrity but do not establish authenticated communication or encrypted storage. Outcome 3 is supported by the trade-offs between indexed retrieval and write overhead, and between host-side persistence and device-side complexity. Outcome 2 is supported by the documented architecture, execution instructions, and readable reports. Outcome 1 remains an area for continued development through instructor feedback and repository documentation.</p><h2>Reflection, Learning, and Challenges</h2><p>The central lesson from this enhancement is that collecting data and storing trustworthy data are different problems. A database needs a defined schema, validation rules, and consistent relationships before historical information can be useful. The existing UART format was a practical starting point, but it did not contain a timestamp or device identifier. Assigning those values on the host preserves compatibility, although the timestamp represents receipt rather than acquisition and the device identity is not authenticated. Another challenge was ensuring that a failed event insertion does not leave an incomplete reading transaction. A forced database failure test verifies rollback behavior.</p><p>The software verification suite passed all 18 tests, including nine database tests and nine previous temperature-controller tests. Database tests cover malformed input, duplicate device registration, persistence, time-range retrieval, device isolation, foreign keys, indexed retrieval, and rollback. The simulated demonstration produced five valid readings and five events, including three mode changes, one fault, and one rejection. These results demonstrate the database functionality without requiring physical hardware. Physical Raspberry Pi and UART integration remain unverified. Before publishing the final ePortfolio, I plan to verify live communication, evaluate access permissions and retention requirements, and incorporate instructor feedback. This distinction between simulated and physical evidence is important to presenting the project accurately.</p><h2>Artifact and verification files</h2><p><a href="files/database.zip" download>Download complete milestone ZIP</a></p><ul class="filelist"><li><a href="files/database/README.md" download>README.md</a></li><li><a href="files/database/TEST_RESULTS.txt" download>TEST_RESULTS.txt</a></li><li><a href="files/database/enhanced/telemetry.py" download>enhanced/telemetry.py</a></li><li><a href="files/database/enhanced/test_temperature_control.py" download>enhanced/test_temperature_control.py</a></li><li><a href="files/database/enhanced/temperature_control.py" download>enhanced/temperature_control.py</a></li><li><a href="files/database/enhanced/test_telemetry.py" download>enhanced/test_telemetry.py</a></li><li><a href="files/database/enhanced/thermostat_enhanced.py" download>enhanced/thermostat_enhanced.py</a></li><li><a href="files/database/original/Thermostat.py" download>original/Thermostat.py</a></li><li><a href="files/database/examples/simulated.sqlite3" download>examples/simulated.sqlite3</a></li><li><a href="files/database/examples/simulated_report.json" download>examples/simulated_report.json</a></li><li><a href="files/database/milestone_three_README.md" download>milestone_three_README.md</a></li><li><a href="files/database/milestone_three_test_results.txt" download>milestone_three_test_results.txt</a></li></ul><h2>Read source code and test evidence</h2><details><summary>README.md</summary><pre><code># CS 499 Milestone Four — Databases
+Michael Conrad | CS 350 Raspberry Pi Smart Thermostat
+
+## Architecture
+Original thermostat -&gt; UART state,temperature,setpoint -&gt; host collector -&gt; SQLite -&gt; JSON report.
+The original source is unchanged. enhanced/ preserves the Milestone Three thermostat and controller; telemetry.py is the new host-side extension. The earlier Milestone Two adapter is a separate design branch, not merged into the Milestone Three hardware script.
+
+## Run (Python 3.9+)
+From the enhanced directory:
+
+    python -m unittest discover -v
+    python telemetry.py --db demo.sqlite3 --device sim-pi simulate
+    python telemetry.py --db demo.sqlite3 --device sim-pi report
+
+Simulation appends seven messages per run (five readings, three state changes, one fault and one rejection). Use a fresh database for a repeatable demonstration. examples/ contains an actual generated simulated database and report. No physical sensor readings are represented there.
+
+For live collection install pyserial on the host (`python -m pip install pyserial`). Connect the existing Raspberry Pi UART output to a compatible host serial interface using appropriate 3.3 V hardware and common ground; configure the host port and run:
+
+    python telemetry.py --db live.sqlite3 --device pi-01 serial --port /dev/ttyUSB0
+    python telemetry.py --db live.sqlite3 --device pi-01 report
+
+Replace the port with the actual host port. Run the existing enhanced thermostat on the Pi with its original GPIO dependencies. Stop collection with Ctrl+C. The report supports --start and --end as UTC ISO timestamps (inclusive start, exclusive end; use +00:00 and six fractional digits). Device IDs are configured by the host, not authenticated. Fault messages use `fault,sensor_error`; the existing Pi script does not emit this optional format, so fault ingestion is demonstrated only by simulation. Operating state means selected mode, not HVAC demand.
+
+## Database design and trade-offs
+Devices (device_id PK) has one-to-many relationships to Readings and Events, each with a surrogate integer PK and device FK. Device/time indexes support range queries; inserts incur index maintenance. The collector assigns UTC receipt timestamps, not sensor acquisition times. Device registration, reading and associated event are atomic; failed writes roll back and terminate collection rather than silently losing data. Duplicate device IDs reuse the existing row; repeated messages are not deduplicated because the legacy protocol has no sequence number. Parameter binding, bounded frames, finite numeric validation, mode and range constraints, and foreign keys protect integrity. Temperature range -40 to 185 F is an explicit collector policy; setpoints follow the earlier 50–90 F bounds. Restrict database directory permissions to the host account. No encryption, authentication, retention policy, or hardware integration verification is claimed. Serial transport failures require operator restart; there is no retry queue.
+
+## Verification
+TEST_RESULTS.txt records 18 passing software tests (9 database and 9 earlier controller tests). Physical UART and Raspberry Pi behavior remain unverified. The optional fault protocol and simulated stream are not proof of live fault reporting.
+</code></pre></details><details><summary>TEST_RESULTS.txt</summary><pre><code>test_device_validation (test_telemetry.TelemetryTests.test_device_validation) ... ok
+test_duplicate_device (test_telemetry.TelemetryTests.test_duplicate_device) ... ok
+test_foreign_key (test_telemetry.TelemetryTests.test_foreign_key) ... ok
+test_index (test_telemetry.TelemetryTests.test_index) ... ok
+test_invalid (test_telemetry.TelemetryTests.test_invalid) ... ok
+test_persistence (test_telemetry.TelemetryTests.test_persistence) ... ok
+test_range_and_isolation (test_telemetry.TelemetryTests.test_range_and_isolation) ... ok
+test_rollback (test_telemetry.TelemetryTests.test_rollback) ... ok
+test_simulation (test_telemetry.TelemetryTests.test_simulation) ... ok
+test_bad_readings (test_temperature_control.ControllerTests.test_bad_readings) ... ok
+test_clamped_setpoint (test_temperature_control.ControllerTests.test_clamped_setpoint) ... ok
+test_cool_hysteresis (test_temperature_control.ControllerTests.test_cool_hysteresis) ... ok
+test_heat_hysteresis (test_temperature_control.ControllerTests.test_heat_hysteresis) ... ok
+test_invalid_configuration (test_temperature_control.ControllerTests.test_invalid_configuration) ... ok
+test_invalid_mode (test_temperature_control.ControllerTests.test_invalid_mode) ... ok
+test_median_filters_outlier (test_temperature_control.ControllerTests.test_median_filters_outlier) ... ok
+test_off_clears_demand (test_temperature_control.ControllerTests.test_off_clears_demand) ... ok
+test_rolling_window_bounded (test_temperature_control.ControllerTests.test_rolling_window_bounded) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.092s
+
+OK
+</code></pre></details><details><summary>enhanced/telemetry.py</summary><pre><code>&quot;&quot;&quot;Host-side SQLite telemetry collector; no GPIO dependencies.&quot;&quot;&quot;
+import argparse
+import json
+import logging
+import math
+import re
+import sqlite3
+from datetime import datetime, timezone
+
+SCHEMA = &#x27;&#x27;&#x27;
+CREATE TABLE IF NOT EXISTS Devices (
+ device_id TEXT PRIMARY KEY NOT NULL CHECK(length(device_id) BETWEEN 1 AND 64)
+);
+CREATE TABLE IF NOT EXISTS Readings (
+ reading_id INTEGER PRIMARY KEY,
+ device_id TEXT NOT NULL REFERENCES Devices(device_id),
+ received_at TEXT NOT NULL,
+ temperature REAL NOT NULL CHECK(temperature BETWEEN -40 AND 185),
+ setpoint REAL NOT NULL CHECK(setpoint BETWEEN 50 AND 90),
+ state TEXT NOT NULL CHECK(state IN (&#x27;off&#x27;,&#x27;heat&#x27;,&#x27;cool&#x27;))
+);
+CREATE TABLE IF NOT EXISTS Events (
+ event_id INTEGER PRIMARY KEY,
+ device_id TEXT NOT NULL REFERENCES Devices(device_id),
+ received_at TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN (&#x27;state_change&#x27;,&#x27;fault&#x27;,&#x27;rejected&#x27;)),
+ detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS readings_device_time ON Readings(device_id, received_at);
+CREATE INDEX IF NOT EXISTS events_device_time ON Events(device_id, received_at);
+&#x27;&#x27;&#x27;
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec=&#x27;microseconds&#x27;)
+
+def parse(line):
+    if len(line) &gt; 128:
+        raise ValueError(&#x27;message too long&#x27;)
+    fields = line.strip().split(&#x27;,&#x27;)
+    if len(fields) == 2 and fields[0] == &#x27;fault&#x27; and re.fullmatch(r&#x27;[A-Za-z0-9_-]{1,40}&#x27;, fields[1]):
+        return (&#x27;fault&#x27;, fields[1])
+    if len(fields) != 3 or fields[0] not in (&#x27;off&#x27;, &#x27;heat&#x27;, &#x27;cool&#x27;):
+        raise ValueError(&#x27;invalid message format or state&#x27;)
+    state, temp, target = fields
+    temp, target = float(temp), float(target)
+    if not math.isfinite(temp) or not -40 &lt;= temp &lt;= 185:
+        raise ValueError(&#x27;temperature outside sensor range&#x27;)
+    if not math.isfinite(target) or not 50 &lt;= target &lt;= 90:
+        raise ValueError(&#x27;setpoint outside permitted range&#x27;)
+    return state, temp, target
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, timeout=5)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute(&#x27;PRAGMA foreign_keys = ON&#x27;)
+        self.db.executescript(SCHEMA)
+
+    def close(self):
+        self.db.close()
+
+    def ingest(self, device, line):
+        if not re.fullmatch(r&#x27;[A-Za-z0-9_-]{1,64}&#x27;, device):
+            raise ValueError(&#x27;invalid device identifier&#x27;)
+        now = timestamp()
+        try:
+            record = parse(line)
+        except ValueError as exc:
+            record = (&#x27;rejected&#x27;, str(exc))
+        with self.db:
+            self.db.execute(&#x27;INSERT INTO Devices VALUES (?) ON CONFLICT(device_id) DO NOTHING&#x27;, (device,))
+            if record[0] in (&#x27;fault&#x27;, &#x27;rejected&#x27;):
+                self.event(device, now, *record)
+                return record[0] == &#x27;fault&#x27;
+            state, temp, target = record
+            previous = self.db.execute(&#x27;SELECT state FROM Readings WHERE device_id=? ORDER BY reading_id DESC LIMIT 1&#x27;, (device,)).fetchone()
+            self.db.execute(&#x27;INSERT INTO Readings(device_id,received_at,temperature,setpoint,state) VALUES (?,?,?,?,?)&#x27;, (device, now, temp, target, state))
+            if previous and previous[&#x27;state&#x27;] != state:
+                self.event(device, now, &#x27;state_change&#x27;, previous[&#x27;state&#x27;] + &#x27; -&gt; &#x27; + state)
+        return True
+
+    def event(self, device, now, kind, detail):
+        self.db.execute(&#x27;INSERT INTO Events(device_id,received_at,kind,detail) VALUES (?,?,?,?)&#x27;, (device, now, kind, detail))
+
+    def report(self, device, start=&#x27;&#x27;, end=&#x27;9999&#x27;):
+        params = (device, start, end)
+        where = &#x27; WHERE device_id=? AND received_at&gt;=? AND received_at&lt;?&#x27;
+        summary = self.db.execute(&#x27;SELECT count(*) AS samples, min(temperature) AS minimum, max(temperature) AS maximum, avg(temperature) AS average FROM Readings&#x27;+where, params).fetchone()
+        return {&#x27;device&#x27;: device, &#x27;summary&#x27;: dict(summary), &#x27;recent_readings&#x27;: [dict(r) for r in self.db.execute(&#x27;SELECT * FROM Readings&#x27;+where+&#x27; ORDER BY received_at DESC, reading_id DESC LIMIT 20&#x27;, params)], &#x27;events&#x27;: [dict(r) for r in self.db.execute(&#x27;SELECT * FROM Events&#x27;+where+&#x27; ORDER BY received_at DESC, event_id DESC LIMIT 20&#x27;, params)]}
+
+SIMULATED = [&#x27;off,72,72&#x27;,&#x27;heat,70,72&#x27;,&#x27;heat,71,72&#x27;,&#x27;cool,75,72&#x27;,&#x27;fault,sensor_error&#x27;,&#x27;heat,nan,72&#x27;,&#x27;off,72,72&#x27;]
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(&#x27;--db&#x27;, default=&#x27;thermostat.sqlite3&#x27;)
+    p.add_argument(&#x27;--device&#x27;, required=True)
+    sub = p.add_subparsers(dest=&#x27;command&#x27;, required=True)
+    sub.add_parser(&#x27;simulate&#x27;)
+    serial_cmd = sub.add_parser(&#x27;serial&#x27;)
+    serial_cmd.add_argument(&#x27;--port&#x27;, required=True)
+    report = sub.add_parser(&#x27;report&#x27;)
+    report.add_argument(&#x27;--start&#x27;, default=&#x27;&#x27;)
+    report.add_argument(&#x27;--end&#x27;, default=&#x27;9999&#x27;)
+    args = p.parse_args()
+    store = Store(args.db)
+    try:
+        if args.command == &#x27;report&#x27;:
+            print(json.dumps(store.report(args.device,args.start,args.end), indent=2))
+        elif args.command == &#x27;simulate&#x27;:
+            if not args.device.startswith(&#x27;sim-&#x27;):
+                p.error(&#x27;simulation device must start with sim-&#x27;)
+            for line in SIMULATED:
+                store.ingest(args.device,line)
+        else:
+            if args.device.startswith(&#x27;sim-&#x27;):
+                p.error(&#x27;use a non-simulated device identifier&#x27;)
+            import serial
+            with serial.Serial(args.port,115200,timeout=1) as port:
+                buffer = bytearray()
+                overflow = False
+                while True:
+                    chunk = port.read(1)
+                    if not chunk:
+                        continue
+                    if chunk == b&#x27;\n&#x27;:
+                        line = &#x27;invalid oversized frame&#x27; if overflow else buffer.decode(&#x27;ascii&#x27;, errors=&#x27;replace&#x27;)
+                        if not store.ingest(args.device,line):
+                            logging.warning(&#x27;Rejected telemetry frame&#x27;)
+                        buffer.clear()
+                        overflow = False
+                    elif len(buffer) &lt; 128:
+                        buffer.extend(chunk)
+                    else:
+                        overflow = True
+    except KeyboardInterrupt:
+        pass
+    finally:
+        store.close()
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>enhanced/test_temperature_control.py</summary><pre><code>import unittest
+from temperature_control import TemperatureController
+
+class ControllerTests(unittest.TestCase):
+    def test_median_filters_outlier(self):
+        c = TemperatureController(window=3)
+        for t in (70, 71, 110):
+            result = c.add_reading(t)
+        self.assertEqual(result, 71)
+        self.assertEqual(len(c.samples), 3)
+
+    def test_rolling_window_bounded(self):
+        c = TemperatureController(window=3)
+        for t in (60, 61, 62, 63):
+            c.add_reading(t)
+        self.assertEqual(list(c.samples), [61, 62, 63])
+
+    def test_heat_hysteresis(self):
+        c = TemperatureController(hysteresis=1)
+        self.assertFalse(c.demand(&#x27;heat&#x27;, 71.5, 72))
+        self.assertTrue(c.demand(&#x27;heat&#x27;, 71, 72))
+        self.assertTrue(c.demand(&#x27;heat&#x27;, 71.8, 72))
+        self.assertFalse(c.demand(&#x27;heat&#x27;, 72, 72))
+
+    def test_cool_hysteresis(self):
+        c = TemperatureController(hysteresis=1)
+        self.assertFalse(c.demand(&#x27;cool&#x27;, 72.5, 72))
+        self.assertTrue(c.demand(&#x27;cool&#x27;, 73, 72))
+        self.assertTrue(c.demand(&#x27;cool&#x27;, 72.2, 72))
+        self.assertFalse(c.demand(&#x27;cool&#x27;, 72, 72))
+
+    def test_off_clears_demand(self):
+        c = TemperatureController()
+        c.demand(&#x27;heat&#x27;, 60, 72)
+        self.assertFalse(c.demand(&#x27;off&#x27;, 60, 72))
+
+    def test_clamped_setpoint(self):
+        c = TemperatureController()
+        self.assertEqual(c.validate_setpoint(200), 90)
+        self.assertEqual(c.validate_setpoint(-5), 50)
+
+    def test_bad_readings(self):
+        c = TemperatureController()
+        for x in (float(&#x27;nan&#x27;), float(&#x27;inf&#x27;), &#x27;72&#x27;, True):
+            with self.subTest(x=x), self.assertRaises(ValueError):
+                c.add_reading(x)
+
+    def test_invalid_mode(self):
+        with self.assertRaises(ValueError):
+            TemperatureController().demand(&#x27;fan&#x27;, 72, 72)
+
+    def test_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            TemperatureController(window=0)
+        with self.assertRaises(ValueError):
+            TemperatureController(hysteresis=0)
+
+if __name__ == &#x27;__main__&#x27;:
+    unittest.main()
+</code></pre></details><details><summary>enhanced/temperature_control.py</summary><pre><code>&quot;&quot;&quot;Pure-Python thermostat algorithms; independent of Raspberry Pi hardware.&quot;&quot;&quot;
+from collections import deque
+from math import isfinite
+from statistics import median
+
+class TemperatureController:
+    &quot;&quot;&quot;Bounded rolling-median filter and hysteresis-based demand controller.&quot;&quot;&quot;
+    def __init__(self, window=5, hysteresis=1.0, minimum=50, maximum=90):
+        if not isinstance(window, int) or isinstance(window, bool) or window &lt; 1:
+            raise ValueError(&quot;window must be a positive integer&quot;)
+        if not isfinite(hysteresis) or hysteresis &lt;= 0:
+            raise ValueError(&quot;hysteresis must be positive and finite&quot;)
+        if minimum &gt;= maximum:
+            raise ValueError(&quot;invalid set-point range&quot;)
+        self.samples = deque(maxlen=window)
+        self.hysteresis = float(hysteresis)
+        self.minimum, self.maximum = minimum, maximum
+        self.active = False
+
+    def add_reading(self, temperature):
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature):
+            raise ValueError(&quot;temperature must be finite numeric data&quot;)
+        self.samples.append(float(temperature))
+        return median(self.samples)
+
+    def validate_setpoint(self, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+            raise ValueError(&quot;set point must be finite numeric data&quot;)
+        return max(self.minimum, min(self.maximum, value))
+
+    def demand(self, mode, temperature, setpoint):
+        &quot;&quot;&quot;Heat engages below setpoint-band, disengages at setpoint;
+        cool engages above setpoint+band, disengages at setpoint.
+        Between thresholds, preserve previous demand to avoid rapid toggling.
+        &quot;&quot;&quot;
+        setpoint = self.validate_setpoint(setpoint)
+        if mode not in (&#x27;off&#x27;, &#x27;heat&#x27;, &#x27;cool&#x27;):
+            raise ValueError(&quot;unsupported mode&quot;)
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature):
+            raise ValueError(&quot;temperature must be finite numeric data&quot;)
+        if mode == &#x27;off&#x27;:
+            self.active = False
+        elif mode == &#x27;heat&#x27;:
+            if temperature &lt;= setpoint - self.hysteresis:
+                self.active = True
+            elif temperature &gt;= setpoint:
+                self.active = False
+        else:
+            if temperature &gt;= setpoint + self.hysteresis:
+                self.active = True
+            elif temperature &lt;= setpoint:
+                self.active = False
+        return self.active
+
+    def reset(self):
+        self.active = False
+</code></pre></details><details><summary>enhanced/test_telemetry.py</summary><pre><code>import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from telemetry import Store, parse, SIMULATED
+
+class TelemetryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name)/&#x27;test.db&#x27;
+        self.store = Store(self.path)
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+    def test_simulation(self):
+        for line in SIMULATED:
+            self.store.ingest(&#x27;sim-pi&#x27;,line)
+        r = self.store.report(&#x27;sim-pi&#x27;)
+        self.assertEqual(r[&#x27;summary&#x27;][&#x27;samples&#x27;],5)
+        self.assertEqual(len(r[&#x27;events&#x27;]),5)
+    def test_invalid(self):
+        for line in [&#x27;heat,nan,72&#x27;,&#x27;cool,70,91&#x27;,&#x27;bad,70,72&#x27;,&#x27;heat,inf,72&#x27;,&#x27;heat,200,72&#x27;,&quot;heat,1;DROP TABLE Devices,72&quot;,&#x27;x&#x27;*129]:
+            self.assertFalse(self.store.ingest(&#x27;pi&#x27;,line))
+        self.assertEqual(self.store.report(&#x27;pi&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],0)
+        self.assertEqual(len(self.store.report(&#x27;pi&#x27;)[&#x27;events&#x27;]),7)
+    def test_duplicate_device(self):
+        for _ in range(2): self.store.ingest(&#x27;pi&#x27;,&#x27;off,72,72&#x27;)
+        self.assertEqual(self.store.db.execute(&#x27;SELECT count(*) FROM Devices&#x27;).fetchone()[0],1)
+    def test_persistence(self):
+        self.store.ingest(&#x27;pi&#x27;,&#x27;heat,70,72&#x27;)
+        other = Store(self.path)
+        try: self.assertEqual(other.report(&#x27;pi&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],1)
+        finally: other.close()
+    def test_range_and_isolation(self):
+        self.store.ingest(&#x27;pi&#x27;,&#x27;heat,70,72&#x27;)
+        self.store.ingest(&#x27;other&#x27;,&#x27;cool,75,72&#x27;)
+        self.assertEqual(self.store.report(&#x27;pi&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],1)
+        self.assertEqual(self.store.report(&#x27;pi&#x27;,&#x27;9998&#x27;,&#x27;9999&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],0)
+        t = self.store.report(&#x27;pi&#x27;)[&#x27;recent_readings&#x27;][0][&#x27;received_at&#x27;]
+        self.assertEqual(self.store.report(&#x27;pi&#x27;,t,&#x27;9999&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],1)
+        self.assertEqual(self.store.report(&#x27;pi&#x27;,&#x27;&#x27;,t)[&#x27;summary&#x27;][&#x27;samples&#x27;],0)
+    def test_rollback(self):
+        self.store.ingest(&#x27;pi&#x27;,&#x27;off,72,72&#x27;)
+        self.store.db.execute(&quot;CREATE TRIGGER fail_event BEFORE INSERT ON Events BEGIN SELECT RAISE(ABORT,&#x27;test failure&#x27;); END&quot;)
+        with self.assertRaises(sqlite3.IntegrityError): self.store.ingest(&#x27;pi&#x27;,&#x27;heat,70,72&#x27;)
+        self.assertEqual(self.store.report(&#x27;pi&#x27;)[&#x27;summary&#x27;][&#x27;samples&#x27;],1)
+    def test_foreign_key(self):
+        with self.assertRaises(sqlite3.IntegrityError), self.store.db:
+            self.store.db.execute(&quot;INSERT INTO Readings(device_id,received_at,temperature,setpoint,state) VALUES (&#x27;missing&#x27;,&#x27;now&#x27;,70,72,&#x27;heat&#x27;)&quot;)
+    def test_device_validation(self):
+        with self.assertRaises(ValueError): self.store.ingest(&quot;pi&#x27;;DROP TABLE Devices&quot;,&#x27;off,72,72&#x27;)
+    def test_index(self):
+        plan = self.store.db.execute(&#x27;EXPLAIN QUERY PLAN SELECT * FROM Readings WHERE device_id=? AND received_at&gt;=? AND received_at&lt;?&#x27;,(&#x27;pi&#x27;,&#x27;&#x27;,&#x27;9999&#x27;)).fetchall()
+        self.assertIn(&#x27;readings_device_time&#x27;,str([tuple(r) for r in plan]))
+
+if __name__ == &#x27;__main__&#x27;: unittest.main()
+</code></pre></details><details><summary>enhanced/thermostat_enhanced.py</summary><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+from temperature_control import TemperatureController
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.controller = TemperatureController(window=5, hysteresis=1.0)
+        self.last_filtered = None
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+        self.controller.reset()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+        self.controller.reset()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        self.controller.reset()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint = self.controller.validate_setpoint(self.setPoint + 1)
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint = self.controller.validate_setpoint(self.setPoint - 1)
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+        # Filtering occurs once per new sensor sample in the display loop.
+        # For button/state callbacks, reuse the latest filtered reading.
+        filtered = self.last_filtered if self.last_filtered is not None else current_temp
+        state = self.current_state.id
+        active = self.controller.demand(state, filtered, self.setPoint)
+        red_led.off()
+        blue_led.off()
+        if state == &#x27;heat&#x27;:
+            if active:
+                red_led.pulse(fade_in_time=1, fade_out_time=1, background=True)
+            else:
+                red_led.on()
+        elif state == &#x27;cool&#x27;:
+            if active:
+                blue_led.pulse(fade_in_time=1, fade_out_time=1, background=True)
+            else:
+                blue_led.on()
+        if DEBUG:
+            print(f&#x27;State: {state}, filtered: {filtered:.1f} F, &#x27;
+                  f&#x27;set point: {self.setPoint} F, demand: {active}&#x27;)
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    self.last_filtered = self.controller.add_reading(temperature)
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>original/Thermostat.py</summary><pre><code>
+&quot;&quot;&quot;CS 350 Module 7 Thermostat - Raspberry Pi 4B&quot;&quot;&quot;
+
+from datetime import datetime
+from threading import Event, Thread, Lock
+from time import sleep
+
+import board
+import digitalio
+import adafruit_ahtx0
+import adafruit_character_lcd.character_lcd as characterlcd
+import serial
+from gpiozero import Button, PWMLED
+from statemachine import State, StateMachine
+
+DEBUG = True
+
+# Initialize I2C temperature sensor
+i2c = board.I2C()
+sensor = adafruit_ahtx0.AHTx0(i2c)
+
+# Initialize red and blue LEDs
+red_led = PWMLED(18)
+blue_led = PWMLED(23)
+
+# Initialize UART
+serial_port = serial.Serial(
+    port=&#x27;/dev/ttyS0&#x27;,
+    baudrate=115200,
+    parity=serial.PARITY_NONE,
+    stopbits=serial.STOPBITS_ONE,
+    bytesize=serial.EIGHTBITS,
+    timeout=1
+)
+
+
+class ManagedDisplay:
+    def __init__(self):
+        self.pins = [
+            digitalio.DigitalInOut(pin)
+            for pin in (
+                board.D17, board.D27, board.D5,
+                board.D6, board.D13, board.D26
+            )
+        ]
+        self.lcd = characterlcd.Character_LCD_Mono(
+            *self.pins, 16, 2
+        )
+        self.lcd.clear()
+
+    def update(self, first, second):
+        self.lcd.message = (
+            first[:16].ljust(16)
+            + &#x27;\n&#x27;
+            + second[:16].ljust(16)
+        )
+
+    def close(self):
+        self.lcd.clear()
+        for pin in self.pins:
+            pin.deinit()
+
+
+class TemperatureMachine(StateMachine):
+
+    off = State(initial=True)
+    heat = State()
+    cool = State()
+
+    cycle = (
+        off.to(heat)
+        | heat.to(cool)
+        | cool.to(off)
+    )
+
+    def __init__(self):
+        self.setPoint = 72
+        self.lock = Lock()
+        self.stop_event = Event()
+        self.display_thread = None
+        super().__init__()
+
+    def on_enter_heat(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to heat&#x27;)
+
+    def on_exit_heat(self):
+        red_led.off()
+
+    def on_enter_cool(self):
+        self.updateLights()
+        if DEBUG:
+            print(&#x27;Changing state to cool&#x27;)
+
+    def on_exit_cool(self):
+        blue_led.off()
+
+    def on_enter_off(self):
+        red_led.off()
+        blue_led.off()
+        if DEBUG:
+            print(&#x27;Changing state to off&#x27;)
+
+    def processTempStateButton(self):
+        with self.lock:
+            self.cycle()
+
+    def processTempIncButton(self):
+        with self.lock:
+            self.setPoint += 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def processTempDecButton(self):
+        with self.lock:
+            self.setPoint -= 1
+            self.updateLights()
+            if DEBUG:
+                print(&#x27;Set point:&#x27;, self.setPoint)
+
+    def getFahrenheit(self):
+        return sensor.temperature * 9.0 / 5.0 + 32.0
+
+    def updateLights(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        temp = int(current_temp // 1)
+
+        red_led.off()
+        blue_led.off()
+
+        state = self.current_state.id
+
+        if state == &#x27;heat&#x27;:
+            if temp &lt; self.setPoint:
+                red_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                red_led.on()
+
+        elif state == &#x27;cool&#x27;:
+            if temp &gt; self.setPoint:
+                blue_led.pulse(
+                    fade_in_time=1,
+                    fade_out_time=1,
+                    background=True
+                )
+            else:
+                blue_led.on()
+
+        if DEBUG:
+            print(
+                f&#x27;State: {state}, &#x27;
+                f&#x27;Temp: {temp} F, &#x27;
+                f&#x27;Set point: {self.setPoint} F&#x27;
+            )
+
+    def setupSerialOutput(self, current_temp=None):
+        if current_temp is None:
+            current_temp = self.getFahrenheit()
+
+        return (
+            f&#x27;{self.current_state.id},&#x27;
+            f&#x27;{current_temp:.1f},&#x27;
+            f&#x27;{self.setPoint}\n&#x27;
+        )
+
+    def run(self):
+        self.display_thread = Thread(
+            target=self.manageMyDisplay,
+            daemon=True
+        )
+        self.display_thread.start()
+
+    def manageMyDisplay(self):
+        display = None
+
+        try:
+            display = ManagedDisplay()
+            ticks = 0
+
+            while not self.stop_event.is_set():
+                now = datetime.now()
+
+                with self.lock:
+                    temperature = self.getFahrenheit()
+                    state = self.current_state.id
+                    set_point = self.setPoint
+
+                    if ticks % 10 == 0:
+                        self.updateLights(temperature)
+
+                    if ticks &gt; 0 and ticks % 30 == 0:
+                        message = self.setupSerialOutput(
+                            temperature
+                        )
+                        serial_port.write(
+                            message.encode(&#x27;utf-8&#x27;)
+                        )
+
+                        if DEBUG:
+                            print(&#x27;UART:&#x27;, message.strip())
+
+                line1 = now.strftime(&#x27;%m/%d %H:%M:%S&#x27;)
+
+                if ticks % 10 &lt; 5:
+                    line2 = f&#x27;Temp: {temperature:.1f} F&#x27;
+                else:
+                    line2 = f&#x27;{state.upper()} Set: {set_point} F&#x27;
+
+                display.update(line1, line2)
+
+                ticks += 1
+                self.stop_event.wait(1)
+
+        finally:
+            if display is not None:
+                display.close()
+
+    def shutdown(self):
+        self.stop_event.set()
+
+        if self.display_thread is not None:
+            self.display_thread.join(timeout=3)
+
+
+def main():
+    machine = None
+    buttons = []
+
+    try:
+        machine = TemperatureMachine()
+
+        mode_button = Button(
+            24, pull_up=True, bounce_time=0.1
+        )
+
+        increase_button = Button(
+            25, pull_up=True, bounce_time=0.1
+        )
+
+        decrease_button = Button(
+            12, pull_up=True, bounce_time=0.1
+        )
+
+        buttons = [
+            mode_button,
+            increase_button,
+            decrease_button
+        ]
+
+        mode_button.when_pressed = (
+            machine.processTempStateButton
+        )
+
+        increase_button.when_pressed = (
+            machine.processTempIncButton
+        )
+
+        decrease_button.when_pressed = (
+            machine.processTempDecButton
+        )
+
+        machine.run()
+
+        print(
+            &#x27;Thermostat running. &#x27;
+            &#x27;Press Ctrl+C to exit.&#x27;
+        )
+
+        while True:
+            sleep(1)
+
+    except KeyboardInterrupt:
+        print(&#x27;Stopping thermostat...&#x27;)
+
+    finally:
+        if machine is not None:
+            machine.shutdown()
+
+        for button in buttons:
+            button.close()
+
+        red_led.off()
+        blue_led.off()
+        red_led.close()
+        blue_led.close()
+
+        serial_port.close()
+        i2c.deinit()
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre></details><details><summary>examples/simulated_report.json</summary><pre><code>{
+  &quot;device&quot;: &quot;sim-pi&quot;,
+  &quot;summary&quot;: {
+    &quot;samples&quot;: 5,
+    &quot;minimum&quot;: 70.0,
+    &quot;maximum&quot;: 75.0,
+    &quot;average&quot;: 72.0
+  },
+  &quot;recent_readings&quot;: [
+    {
+      &quot;reading_id&quot;: 5,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.255920+00:00&quot;,
+      &quot;temperature&quot;: 72.0,
+      &quot;setpoint&quot;: 72.0,
+      &quot;state&quot;: &quot;off&quot;
+    },
+    {
+      &quot;reading_id&quot;: 4,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.251056+00:00&quot;,
+      &quot;temperature&quot;: 75.0,
+      &quot;setpoint&quot;: 72.0,
+      &quot;state&quot;: &quot;cool&quot;
+    },
+    {
+      &quot;reading_id&quot;: 3,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.249737+00:00&quot;,
+      &quot;temperature&quot;: 71.0,
+      &quot;setpoint&quot;: 72.0,
+      &quot;state&quot;: &quot;heat&quot;
+    },
+    {
+      &quot;reading_id&quot;: 2,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.248237+00:00&quot;,
+      &quot;temperature&quot;: 70.0,
+      &quot;setpoint&quot;: 72.0,
+      &quot;state&quot;: &quot;heat&quot;
+    },
+    {
+      &quot;reading_id&quot;: 1,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.246610+00:00&quot;,
+      &quot;temperature&quot;: 72.0,
+      &quot;setpoint&quot;: 72.0,
+      &quot;state&quot;: &quot;off&quot;
+    }
+  ],
+  &quot;events&quot;: [
+    {
+      &quot;event_id&quot;: 5,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.255920+00:00&quot;,
+      &quot;kind&quot;: &quot;state_change&quot;,
+      &quot;detail&quot;: &quot;cool -&gt; off&quot;
+    },
+    {
+      &quot;event_id&quot;: 4,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.254541+00:00&quot;,
+      &quot;kind&quot;: &quot;rejected&quot;,
+      &quot;detail&quot;: &quot;temperature outside sensor range&quot;
+    },
+    {
+      &quot;event_id&quot;: 3,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.252766+00:00&quot;,
+      &quot;kind&quot;: &quot;fault&quot;,
+      &quot;detail&quot;: &quot;sensor_error&quot;
+    },
+    {
+      &quot;event_id&quot;: 2,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.251056+00:00&quot;,
+      &quot;kind&quot;: &quot;state_change&quot;,
+      &quot;detail&quot;: &quot;heat -&gt; cool&quot;
+    },
+    {
+      &quot;event_id&quot;: 1,
+      &quot;device_id&quot;: &quot;sim-pi&quot;,
+      &quot;received_at&quot;: &quot;2026-11-27T21:00:12.248237+00:00&quot;,
+      &quot;kind&quot;: &quot;state_change&quot;,
+      &quot;detail&quot;: &quot;off -&gt; heat&quot;
+    }
+  ]
+}
+</code></pre></details><details><summary>milestone_three_README.md</summary><pre><code># CS 499 Milestone Three — Algorithms and Data Structures
+
+Original artifact: CS 350 Raspberry Pi thermostat. `thermostat_original.py` is the provided baseline; `thermostat_enhanced.py` integrates `temperature_control.py`.
+
+## Changes
+- `deque(maxlen=5)` stores a bounded recent-temperature window; median filters isolated spikes.
+- Hysteresis-based heat/cool demand reduces threshold oscillation.
+- Set points are clamped to 50–90°F; nonfinite sensor data is rejected.
+- Mode changes reset demand. Existing GPIO, LCD, and UART behavior remains in the enhanced integration.
+
+## Tests
+Run `python -m unittest -v test_temperature_control.py` from this folder. These tests require no Raspberry Pi hardware. The hardware integration has NOT been verified on a physical Pi; test there before claiming deployed functionality.
+
+## Runtime
+On Raspberry Pi, install the same hardware dependencies used by the original CS 350 project plus the local `temperature_control.py` module, then run `python thermostat_enhanced.py`. Do not run the hardware script on an ordinary desktop without GPIO and sensor hardware.
+
+## Design notes
+Filtering uses median over at most five samples (O(k log k) for the small window in the standard library implementation; O(k) memory). Set-point validation and hysteresis comparisons use O(1) time and space. The LCD and UART continue to report raw readings; control decisions use filtered readings. Hardware behavior remains to be tested.
+</code></pre></details><details><summary>milestone_three_test_results.txt</summary><pre><code>test_bad_readings (test_temperature_control.ControllerTests.test_bad_readings) ... ok
+test_clamped_setpoint (test_temperature_control.ControllerTests.test_clamped_setpoint) ... ok
+test_cool_hysteresis (test_temperature_control.ControllerTests.test_cool_hysteresis) ... ok
+test_heat_hysteresis (test_temperature_control.ControllerTests.test_heat_hysteresis) ... ok
+test_invalid_configuration (test_temperature_control.ControllerTests.test_invalid_configuration) ... ok
+test_invalid_mode (test_temperature_control.ControllerTests.test_invalid_mode) ... ok
+test_median_filters_outlier (test_temperature_control.ControllerTests.test_median_filters_outlier) ... ok
+test_off_clears_demand (test_temperature_control.ControllerTests.test_off_clears_demand) ... ok
+test_rolling_window_bounded (test_temperature_control.ControllerTests.test_rolling_window_bounded) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.000s
+
+OK
+</code></pre></details></main><footer class="wrap">Michael Conrad · Southern New Hampshire University · CS 499</footer></body></html>
