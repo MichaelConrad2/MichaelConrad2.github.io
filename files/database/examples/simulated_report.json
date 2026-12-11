@@ -1,0 +1,88 @@
+{
+  "device": "sim-pi",
+  "summary": {
+    "samples": 5,
+    "minimum": 70.0,
+    "maximum": 75.0,
+    "average": 72.0
+  },
+  "recent_readings": [
+    {
+      "reading_id": 5,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.255920+00:00",
+      "temperature": 72.0,
+      "setpoint": 72.0,
+      "state": "off"
+    },
+    {
+      "reading_id": 4,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.251056+00:00",
+      "temperature": 75.0,
+      "setpoint": 72.0,
+      "state": "cool"
+    },
+    {
+      "reading_id": 3,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.249737+00:00",
+      "temperature": 71.0,
+      "setpoint": 72.0,
+      "state": "heat"
+    },
+    {
+      "reading_id": 2,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.248237+00:00",
+      "temperature": 70.0,
+      "setpoint": 72.0,
+      "state": "heat"
+    },
+    {
+      "reading_id": 1,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.246610+00:00",
+      "temperature": 72.0,
+      "setpoint": 72.0,
+      "state": "off"
+    }
+  ],
+  "events": [
+    {
+      "event_id": 5,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.255920+00:00",
+      "kind": "state_change",
+      "detail": "cool -> off"
+    },
+    {
+      "event_id": 4,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.254541+00:00",
+      "kind": "rejected",
+      "detail": "temperature outside sensor range"
+    },
+    {
+      "event_id": 3,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.252766+00:00",
+      "kind": "fault",
+      "detail": "sensor_error"
+    },
+    {
+      "event_id": 2,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.251056+00:00",
+      "kind": "state_change",
+      "detail": "heat -> cool"
+    },
+    {
+      "event_id": 1,
+      "device_id": "sim-pi",
+      "received_at": "2026-11-27T21:00:12.248237+00:00",
+      "kind": "state_change",
+      "detail": "off -> heat"
+    }
+  ]
+}

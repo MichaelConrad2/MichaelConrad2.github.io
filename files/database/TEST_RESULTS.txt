@@ -1,0 +1,23 @@
+test_device_validation (test_telemetry.TelemetryTests.test_device_validation) ... ok
+test_duplicate_device (test_telemetry.TelemetryTests.test_duplicate_device) ... ok
+test_foreign_key (test_telemetry.TelemetryTests.test_foreign_key) ... ok
+test_index (test_telemetry.TelemetryTests.test_index) ... ok
+test_invalid (test_telemetry.TelemetryTests.test_invalid) ... ok
+test_persistence (test_telemetry.TelemetryTests.test_persistence) ... ok
+test_range_and_isolation (test_telemetry.TelemetryTests.test_range_and_isolation) ... ok
+test_rollback (test_telemetry.TelemetryTests.test_rollback) ... ok
+test_simulation (test_telemetry.TelemetryTests.test_simulation) ... ok
+test_bad_readings (test_temperature_control.ControllerTests.test_bad_readings) ... ok
+test_clamped_setpoint (test_temperature_control.ControllerTests.test_clamped_setpoint) ... ok
+test_cool_hysteresis (test_temperature_control.ControllerTests.test_cool_hysteresis) ... ok
+test_heat_hysteresis (test_temperature_control.ControllerTests.test_heat_hysteresis) ... ok
+test_invalid_configuration (test_temperature_control.ControllerTests.test_invalid_configuration) ... ok
+test_invalid_mode (test_temperature_control.ControllerTests.test_invalid_mode) ... ok
+test_median_filters_outlier (test_temperature_control.ControllerTests.test_median_filters_outlier) ... ok
+test_off_clears_demand (test_temperature_control.ControllerTests.test_off_clears_demand) ... ok
+test_rolling_window_bounded (test_temperature_control.ControllerTests.test_rolling_window_bounded) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.092s
+
+OK
